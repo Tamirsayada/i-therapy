@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Dog3 – אב־טיפוס דיבור</title>
+<style>
+  :root{--bg:#050505;--fg:#f4f1ea;--gold:#f0d251;--cyan:#1bf5f3}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--fg);font-family:system-ui,sans-serif;min-height:100vh;
+    display:flex;flex-direction:column;align-items:center;gap:16px;padding:16px}
+  #stage{position:relative;width:min(80vw,420px);aspect-ratio:3/4;border-radius:20px;overflow:hidden;
+    box-shadow:0 0 60px rgba(240,210,81,.15),0 0 90px rgba(27,245,243,.1)}
+  #rig{position:absolute;inset:0;transform-origin:50% 85%;will-change:transform}
+  #rig img{position:absolute;inset:0;width:100%;height:100%;display:block}
+  #eyes{-webkit-mask-image:linear-gradient(#000 0 48%,transparent 56%);mask-image:linear-gradient(#000 0 48%,transparent 56%)}
+  .row{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;width:min(90vw,420px)}
+  button{background:#14120a;color:var(--gold);border:1px solid #3b3410;border-radius:12px;padding:12px 16px;font-size:16px;cursor:pointer}
+  button:hover{border-color:var(--gold)}
+  input{flex:1;min-width:0;background:#0d0d0d;color:var(--fg);border:1px solid #333;border-radius:12px;padding:12px;font-size:16px}
+  #hud{font:12px monospace;color:#888;direction:ltr}
+</style>
+</head>
+<body>
+<div id="stage"><div id="rig">
+  <img id="base" src="dog3_base.png" alt="">
+  <img class="m" data-l="0.33" src="mouth_oh.png" alt="" style="opacity:0">
+  <img class="m" data-l="0.66" src="mouth_ee.png" alt="" style="opacity:0">
+  <img class="m" data-l="1" src="mouth_aa.png" alt="" style="opacity:0">
+  <img id="eyes" src="eyes_closed.png" alt="" style="opacity:0">
+</div></div>
+<div class="row"><input id="txt" value="היי, אני האני העתידי שלך. הכול בסדר, צעד קטן כל יום."><button id="say">דבר</button></div>
+<div class="row"><button id="mic">מיקרופון</button><button id="stop">עצור</button></div>
+<div id="hud"></div>
+<script>
+const rig=document.getElementById('rig'),mouths=[...document.querySelectorAll('.m')],eyes=document.getElementById('eyes');
+let target=0,open=0,vel=0,speaking=false,micOn=false,an=null,buf=null,t0=performance.now(),last=t0;
+const clamp=(x,a=0,b=1)=>Math.min(b,Math.max(a,x));
+// blink
+let nextBlink=t0+2500,blinkT=-1;
+function frame(now){
+  const dt=Math.min(.05,(now-last)/1000);last=now;const t=(now-t0)/1000;
+  // mouth target
+  if(micOn&&an){an.getByteTimeDomainData(buf);let s=0;for(const v of buf){const d=(v-128)/128;s+=d*d}target=clamp(Math.sqrt(s/buf.length)*5)}
+  else if(speaking){ // synthetic syllable envelope
+    const syl=Math.abs(Math.sin(t*Math.PI*3.4))*(.55+.45*Math.sin(t*1.9+1));
+    target=clamp(syl*(.7+.3*Math.sin(t*11.3))*1.7)}
+  else target=0;
+  // critically-damped spring toward target (smooth, no jumps)
+  const k=260,c=2*Math.sqrt(k);vel+=(k*(target-open)-c*vel)*dt;open=clamp(open+vel*dt,0,1);
+  // crossfade between adjacent mouth frames: 0 base(closed) -> .33 oh -> .66 ee -> 1 aa
+  const pts=[0,.33,.66,1];
+  mouths.forEach((m,i)=>{const p=pts[i+1],w=.33;m.style.opacity=clamp(1-Math.abs(open-p)/w)});
+  // blink (masked to eye area)
+  if(now>nextBlink&&blinkT<0){blinkT=now;nextBlink=now+2500+Math.random()*3000}
+  let e=0;if(blinkT>=0){const x=(now-blinkT)/140;if(x>=1)blinkT=-1;else e=Math.sin(x*Math.PI)}
+  eyes.style.opacity=e;
+  // idle: breathing + slow head sway, plus tiny beat with speech
+  const br=1+.006*Math.sin(t*1.6)+.01*open,rot=1.4*Math.sin(t*.7)+.8*Math.sin(t*1.9+2)+open*.8*Math.sin(t*5);
+  rig.style.transform=`translateY(${(-4*Math.sin(t*1.6)).toFixed(2)}px) rotate(${rot.toFixed(2)}deg) scale(${br.toFixed(4)})`;
+  document.getElementById('hud').textContent=`open ${open.toFixed(2)}  ${(1/dt).toFixed(0)}fps`;
+  requestAnimationFrame(frame)}
+requestAnimationFrame(frame);
+document.getElementById('say').onclick=()=>{
+  speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(document.getElementById('txt').value);u.lang='he-IL';
+  u.onstart=()=>speaking=true;u.onend=u.onerror=()=>speaking=false;
+  speaking=true;speechSynthesis.speak(u)};
+document.getElementById('stop').onclick=()=>{speechSynthesis.cancel();speaking=false;micOn=false};
+document.getElementById('mic').onclick=async()=>{
+  try{const s=await navigator.mediaDevices.getUserMedia({audio:true});const ac=new AudioContext();
+    an=ac.createAnalyser();an.fftSize=512;buf=new Uint8Array(an.fftSize);ac.createMediaStreamSource(s).connect(an);micOn=true}
+  catch(e){alert('אין גישה למיקרופון')}};
+</script>
+</body>
+</html>
